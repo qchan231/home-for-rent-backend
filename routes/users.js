@@ -182,7 +182,7 @@ router.patch('/me', async (req, res) => {
       req.userId,
       { $set: updates },
       {
-        new: true,
+        returnDocument: 'after',
         runValidators: true
       }
     );
