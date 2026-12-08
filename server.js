@@ -5,6 +5,13 @@ require('dotenv').config();
 
 const authRoutes = require('./routes/auth');
 const userRoutes = require('./routes/users');
+const dashboardRoutes = require('./routes/dashboard');
+const houseRoutes = require('./routes/houses');
+const roomRoutes = require('./routes/rooms');
+const invoiceRoutes = require('./routes/invoices');
+const notificationRoutes = require('./routes/notifications');
+const feedbackRoutes = require('./routes/feedbacks');
+const statisticsRoutes = require('./routes/statistics');
 
 const app = express();
 
@@ -24,6 +31,13 @@ app.use((req, res, next) => {
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/houses', houseRoutes);
+app.use('/api/rooms', roomRoutes);
+app.use('/api/invoices', invoiceRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/feedbacks', feedbackRoutes);
+app.use('/api/statistics', statisticsRoutes);
 
 const PORT = process.env.PORT || 5000;
 
