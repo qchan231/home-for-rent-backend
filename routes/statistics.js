@@ -6,7 +6,7 @@ const Room = require('../models/Room');
 const Invoice = require('../models/Invoice');
 const authMiddleware = require('../middleware/authMiddleware');
 const { todayIsoStr, toInvoiceDto } = require('../utils/invoiceCalc');
-const { findActiveRoomForUser } = require('../utils/tenantRoom');
+const { findActiveRoomForUser, tenantInvoiceFilter } = require('../utils/tenantRoom');
 const { isRoomOccupied, computeRoomBilling } = require('../utils/serializers');
 
 const router = express.Router();
@@ -33,7 +33,7 @@ router.get('/tenant', async (req, res) => {
 
     const [house, invoices] = await Promise.all([
       House.findById(activeRoom.houseId).lean(),
-      Invoice.find({ roomId: activeRoom._id }).lean()
+      Invoice.find({ roomId: activeRoom._id, ...tenantInvoiceFilter(user) }).lean()
     ]);
 
     const todayStr = todayIsoStr();

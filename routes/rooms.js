@@ -6,7 +6,8 @@ const Room = require('../models/Room');
 const Invoice = require('../models/Invoice');
 const authMiddleware = require('../middleware/authMiddleware');
 const { todayIsoStr } = require('../utils/invoiceCalc');
-const { escapeRegex } = require('../utils/tenantRoom');
+const { escapeRegex, tenantInvoiceFilter } = require('../utils/tenantRoom');
+const { validateRoomDates } = require('../utils/roomDates');
 const { toRoomDto } = require('../utils/serializers');
 
 const router = express.Router();
@@ -51,7 +52,9 @@ router.get('/:roomId', async (req, res) => {
       });
     }
 
-    const invoices = await Invoice.find({ roomId: room._id }).lean();
+    const invoiceFilter = { roomId: room._id };
+    if (!isOwner) Object.assign(invoiceFilter, tenantInvoiceFilter(user));
+    const invoices = await Invoice.find(invoiceFilter).lean();
 
     return res.json({
       success: true,
@@ -115,6 +118,16 @@ router.put('/:roomId/tenant', async (req, res) => {
       tenantCitizenId
     } = req.body || {};
 
+    const dates = {
+      leaseStart: leaseStart === undefined ? room.leaseStart : leaseStart,
+      leaseEnd: leaseEnd === undefined ? room.leaseEnd : leaseEnd,
+      tenantBirthday: tenantBirthday === undefined ? room.tenantBirthday : tenantBirthday
+    };
+    const dateError = validateRoomDates(dates);
+    if (dateError) {
+      return res.status(400).json({ success: false, message: dateError });
+    }
+
     if (name !== undefined && String(name).trim()) {
       room.name = String(name).trim();
     }
@@ -171,11 +184,21 @@ router.put('/:roomId/tenant', async (req, res) => {
       room.tenantId = null;
     }
 
+    const mergedDateError = validateRoomDates(room);
+    if (mergedDateError) {
+      return res.status(400).json({ success: false, message: mergedDateError });
+    }
+
     await room.save();
 
     if (room.tenantId) {
       await Invoice.updateMany(
-        { roomId: room._id, paid: false, tenantId: null },
+        {
+          roomId: room._id,
+          paid: false,
+          tenantId: null,
+          tenantEmail: new RegExp(`^${escapeRegex(cleanEmail)}$`, 'i')
+        },
         { $set: { tenantId: room.tenantId } }
       );
     }

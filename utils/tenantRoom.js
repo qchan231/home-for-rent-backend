@@ -5,6 +5,42 @@ function escapeRegex(str) {
   return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+function tenantInvoiceFilter(user) {
+  const filter = { tenantId: user._id };
+  if (!user.email || !user.email.trim()) return filter;
+
+  return {
+    $or: [
+      filter,
+      {
+        tenantId: null,
+        tenantEmail: new RegExp(`^${escapeRegex(user.email.trim())}$`, 'i')
+      }
+    ]
+  };
+}
+
+function canTenantAccessInvoice(user, invoice) {
+  if (invoice.tenantId) {
+    return invoice.tenantId.toString() === user._id.toString();
+  }
+  return Boolean(
+    invoice.tenantEmail && user.email
+      && invoice.tenantEmail.trim().toLowerCase() === user.email.trim().toLowerCase()
+  );
+}
+
+function tenantNotificationFilter(user, room) {
+  return {
+    houseId: room.houseId,
+    $or: [
+      { roomId: null },
+      { roomId: room._id, type: 'general' },
+      { roomId: room._id, type: 'invoice', ...tenantInvoiceFilter(user) }
+    ]
+  };
+}
+
 async function findActiveRoomForUser(user) {
   if (!user || !user._id) return null;
 
@@ -20,7 +56,7 @@ async function findActiveRoomForUser(user) {
         room.tenantId = user._id;
         await room.save();
         await Invoice.updateMany(
-          { roomId: room._id, tenantId: null },
+          { roomId: room._id, tenantId: null, tenantEmail: emailRegex },
           { $set: { tenantId: user._id } }
         );
       }
@@ -32,5 +68,8 @@ async function findActiveRoomForUser(user) {
 
 module.exports = {
   escapeRegex,
-  findActiveRoomForUser
+  findActiveRoomForUser,
+  tenantInvoiceFilter,
+  canTenantAccessInvoice,
+  tenantNotificationFilter
 };

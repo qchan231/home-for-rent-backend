@@ -5,7 +5,7 @@ const House = require('../models/House');
 const Room = require('../models/Room');
 const Notification = require('../models/Notification');
 const authMiddleware = require('../middleware/authMiddleware');
-const { findActiveRoomForUser } = require('../utils/tenantRoom');
+const { findActiveRoomForUser, tenantNotificationFilter } = require('../utils/tenantRoom');
 const { toNotificationDto } = require('../utils/serializers');
 
 const router = express.Router();
@@ -45,8 +45,7 @@ router.get('/', async (req, res) => {
       if (!activeRoom) {
         return res.json({ success: true, message: 'OK', notifications: [] });
       }
-      filter.houseId = activeRoom.houseId;
-      filter.$or = [{ roomId: null }, { roomId: activeRoom._id }];
+      Object.assign(filter, tenantNotificationFilter(user, activeRoom));
     }
 
     if (type === 'general' || type === 'invoice') {
@@ -129,10 +128,7 @@ router.post('/mark-read', async (req, res) => {
       const activeRoom = await findActiveRoomForUser(user);
       if (activeRoom) {
         await Notification.updateMany(
-          {
-            houseId: activeRoom.houseId,
-            $or: [{ roomId: null }, { roomId: activeRoom._id }]
-          },
+          tenantNotificationFilter(user, activeRoom),
           { $addToSet: { readBy: user._id } }
         );
       }

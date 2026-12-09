@@ -20,6 +20,13 @@ const invoiceSchema = new mongoose.Schema(
       default: null,
       index: true
     },
+    tenantEmail: {
+      type: String,
+      default: '',
+      lowercase: true,
+      trim: true,
+      index: true
+    },
     month: {
       type: Number,
       required: true,

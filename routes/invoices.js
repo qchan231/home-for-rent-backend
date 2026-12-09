@@ -7,7 +7,7 @@ const Invoice = require('../models/Invoice');
 const Notification = require('../models/Notification');
 const authMiddleware = require('../middleware/authMiddleware');
 const { formatDisplayDate, toInvoiceDto } = require('../utils/invoiceCalc');
-const { findActiveRoomForUser } = require('../utils/tenantRoom');
+const { findActiveRoomForUser, tenantInvoiceFilter, canTenantAccessInvoice } = require('../utils/tenantRoom');
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -27,27 +27,12 @@ async function loadInvoiceContext(invoice) {
   return { house, room, tenant };
 }
 
-function canUserAccessInvoice(user, invoice, house, room) {
+function canUserAccessInvoice(user, invoice, house) {
   if (!user) return false;
   if (user.role === 'admin') {
     return Boolean(house && house.ownerId.toString() === user._id.toString());
   }
-  if (invoice.tenantId && invoice.tenantId.toString() === user._id.toString()) {
-    return true;
-  }
-  if (room) {
-    if (room.tenantId && room.tenantId.toString() === user._id.toString()) {
-      return true;
-    }
-    if (
-      room.tenantEmail &&
-      user.email &&
-      room.tenantEmail.toLowerCase() === user.email.toLowerCase()
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return canTenantAccessInvoice(user, invoice);
 }
 
 // GET /api/invoices
@@ -87,14 +72,8 @@ router.get('/', async (req, res) => {
         filter.roomId = String(roomId).trim();
       }
     } else {
-      const activeRoom = await findActiveRoomForUser(user);
-      if (activeRoom) {
-        filter = {
-          $or: [{ roomId: activeRoom._id }, { tenantId: user._id }]
-        };
-      } else {
-        filter = { tenantId: user._id };
-      }
+      await findActiveRoomForUser(user);
+      filter = tenantInvoiceFilter(user);
     }
 
     const invoices = await Invoice.find(filter).lean();
@@ -245,6 +224,7 @@ router.post('/', async (req, res) => {
       houseId: house._id,
       roomId: room._id,
       tenantId: room.tenantId || null,
+      tenantEmail: room.tenantEmail || '',
       month,
       year,
       originalDueDate: origDue,
@@ -279,6 +259,8 @@ router.post('/', async (req, res) => {
     await Notification.create({
       houseId: house._id,
       roomId: room._id,
+      tenantId: invoice.tenantId || null,
+      tenantEmail: invoice.tenantEmail || '',
       type: 'invoice',
       title: `Hóa đơn Tháng ${month}/${year} đã được tạo`,
       message: `${room.name} có hóa đơn Tháng ${month}/${year} với tổng tiền ${dto.totalAmount.toLocaleString('vi-VN')} đ. Hạn thanh toán: ${formatDisplayDate(due)}.`,
@@ -446,6 +428,8 @@ router.post('/:invoiceId/pay', async (req, res) => {
       await Notification.create({
         houseId: invoice.houseId,
         roomId: invoice.roomId,
+        tenantId: invoice.tenantId || null,
+        tenantEmail: invoice.tenantEmail || '',
         type: 'invoice',
         title: `Đã xác nhận thanh toán hóa đơn Tháng ${invoice.month}/${invoice.year}`,
         message: `Chủ trọ đã xác nhận ${roomLabel} hoàn tất thanh toán hóa đơn Tháng ${invoice.month}/${invoice.year} (${dto.totalAmount.toLocaleString('vi-VN')} đ).`,
@@ -532,6 +516,8 @@ router.post('/:invoiceId/request-extension', async (req, res) => {
     await Notification.create({
       houseId: invoice.houseId,
       roomId: invoice.roomId,
+      tenantId: invoice.tenantId || null,
+      tenantEmail: invoice.tenantEmail || '',
       type: 'invoice',
       title: `${roomLabel} vừa xin gia hạn hóa đơn Tháng ${invoice.month}/${invoice.year} đến ${displayDate}`,
       message: invoice.extensionReason
@@ -618,6 +604,8 @@ router.post('/:invoiceId/extend', async (req, res) => {
     await Notification.create({
       houseId: invoice.houseId,
       roomId: invoice.roomId,
+      tenantId: invoice.tenantId || null,
+      tenantEmail: invoice.tenantEmail || '',
       type: 'invoice',
       title: `Hóa đơn Tháng ${invoice.month}/${invoice.year} đã được gia hạn đến ${displayDate}`,
       message: `Chủ trọ đã gia hạn hóa đơn Tháng ${invoice.month}/${invoice.year} của ${roomLabel} đến ngày ${displayDate}.`,
@@ -686,6 +674,8 @@ router.post('/:invoiceId/review-extension', async (req, res) => {
       await Notification.create({
         houseId: invoice.houseId,
         roomId: invoice.roomId,
+        tenantId: invoice.tenantId || null,
+        tenantEmail: invoice.tenantEmail || '',
         type: 'invoice',
         title: `Yêu cầu gia hạn hóa đơn Tháng ${invoice.month}/${invoice.year} đã được phê duyệt`,
         message: `Yêu cầu gia hạn hóa đơn Tháng ${invoice.month}/${invoice.year} của ${roomLabel} đã được duyệt. Hạn thanh toán mới: ${formatDisplayDate(invoice.dueDate)}.`,
@@ -700,6 +690,8 @@ router.post('/:invoiceId/review-extension', async (req, res) => {
       await Notification.create({
         houseId: invoice.houseId,
         roomId: invoice.roomId,
+        tenantId: invoice.tenantId || null,
+        tenantEmail: invoice.tenantEmail || '',
         type: 'invoice',
         title: `Yêu cầu gia hạn hóa đơn Tháng ${invoice.month}/${invoice.year} đã bị từ chối`,
         message: `Yêu cầu gia hạn hóa đơn Tháng ${invoice.month}/${invoice.year} của ${roomLabel} không được phê duyệt. Vui lòng thanh toán theo hạn ${formatDisplayDate(invoice.dueDate)}.`,
@@ -763,6 +755,8 @@ router.post('/:invoiceId/remind', async (req, res) => {
     await Notification.create({
       houseId: invoice.houseId,
       roomId: invoice.roomId,
+      tenantId: invoice.tenantId || null,
+      tenantEmail: invoice.tenantEmail || '',
       type: 'invoice',
       title: `Nhắc nhở thanh toán hóa đơn Tháng ${invoice.month}/${invoice.year}`,
       message: `Vui lòng thanh toán hóa đơn Tháng ${invoice.month}/${invoice.year} của ${roomLabel} với số tiền ${dto.totalAmount.toLocaleString('vi-VN')} đ (hạn ${formatDisplayDate(invoice.dueDate)}).`,

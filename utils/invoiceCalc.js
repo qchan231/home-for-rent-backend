@@ -88,6 +88,9 @@ function toInvoiceDto(invoice, options = {}) {
   const originalDueDate = invoice.originalDueDate || invoice.dueDate || '';
   const dueDate = invoice.dueDate || originalDueDate || '';
   const paid = Boolean(invoice.paid);
+  const interestRefDate = paid && invoice.paidAt
+    ? new Date(invoice.paidAt).toISOString().slice(0, 10)
+    : refDateStr;
 
   const isLate = !paid && Boolean(dueDate) && refDateStr > dueDate;
   const daysLate = isLate ? daysBetween(dueDate, refDateStr) : 0;
@@ -98,8 +101,8 @@ function toInvoiceDto(invoice, options = {}) {
       : 0;
 
   let interestDays = 0;
-  if (!paid && originalDueDate && refDateStr > originalDueDate) {
-    interestDays = Math.max(extDays, daysBetween(originalDueDate, refDateStr));
+  if ((!paid || invoice.paidAt) && originalDueDate && interestRefDate > originalDueDate) {
+    interestDays = Math.max(extDays, daysBetween(originalDueDate, interestRefDate));
   } else if (dueDate > originalDueDate) {
     interestDays = extDays;
   }

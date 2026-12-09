@@ -6,7 +6,7 @@ const Invoice = require('../models/Invoice');
 const Notification = require('../models/Notification');
 const authMiddleware = require('../middleware/authMiddleware');
 const { todayIsoStr, toInvoiceDto } = require('../utils/invoiceCalc');
-const { findActiveRoomForUser } = require('../utils/tenantRoom');
+const { findActiveRoomForUser, tenantInvoiceFilter, tenantNotificationFilter } = require('../utils/tenantRoom');
 const {
   toUserData,
   toRoomSummary,
@@ -158,10 +158,7 @@ router.get('/home', async (req, res) => {
     const house = await House.findById(activeRoom.houseId);
     const roomSummary = toRoomSummary(activeRoom, house, todayStr);
 
-    const notifFilter = {
-      houseId: activeRoom.houseId,
-      $or: [{ roomId: null }, { roomId: activeRoom._id }]
-    };
+    const notifFilter = tenantNotificationFilter(user, activeRoom);
 
     const [topNotifs, unreadNotificationCount, roomInvoices] = await Promise.all([
       Notification.find(notifFilter).sort({ createdAt: -1 }).limit(2).lean(),
@@ -169,7 +166,7 @@ router.get('/home', async (req, res) => {
         ...notifFilter,
         readBy: { $ne: user._id }
       }),
-      Invoice.find({ roomId: activeRoom._id }).lean()
+      Invoice.find({ roomId: activeRoom._id, ...tenantInvoiceFilter(user) }).lean()
     ]);
 
     const sortedInvoices = [...roomInvoices].sort((a, b) => {

@@ -18,6 +18,17 @@ const notificationSchema = new mongoose.Schema(
       enum: ['general', 'invoice'],
       default: 'general'
     },
+    tenantId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
+    tenantEmail: {
+      type: String,
+      default: '',
+      lowercase: true,
+      trim: true
+    },
     title: {
       type: String,
       required: true,
