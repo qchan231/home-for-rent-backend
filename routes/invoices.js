@@ -416,15 +416,21 @@ router.post('/:invoiceId/pay', async (req, res) => {
     if (!user) {
       return res.status(401).json({ success: false, message: 'Tài khoản không còn tồn tại!' });
     }
+    if (user.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Chỉ chủ trọ mới được xác nhận đã thanh toán hóa đơn!'
+      });
+    }
     if (!invoice) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy hóa đơn!' });
     }
 
     const { house, room, tenant } = await loadInvoiceContext(invoice);
-    if (!canUserAccessInvoice(user, invoice, house, room)) {
+    if (!house || house.ownerId.toString() !== user._id.toString()) {
       return res.status(403).json({
         success: false,
-        message: 'Bạn không có quyền thanh toán hóa đơn này!'
+        message: 'Bạn không có quyền xác nhận hóa đơn này!'
       });
     }
 
@@ -435,22 +441,23 @@ router.post('/:invoiceId/pay', async (req, res) => {
       invoice.requestedDueDate = '';
       await invoice.save();
 
+      const dto = toInvoiceDto(invoice, { house, room, tenant });
       const roomLabel = room ? room.name : 'Phòng';
       await Notification.create({
         houseId: invoice.houseId,
         roomId: invoice.roomId,
         type: 'invoice',
-        title: `${roomLabel} đã thanh toán hóa đơn Tháng ${invoice.month}/${invoice.year}`,
-        message: `${roomLabel} đã hoàn tất thanh toán hóa đơn Tháng ${invoice.month}/${invoice.year}.`,
+        title: `Đã xác nhận thanh toán hóa đơn Tháng ${invoice.month}/${invoice.year}`,
+        message: `Chủ trọ đã xác nhận ${roomLabel} hoàn tất thanh toán hóa đơn Tháng ${invoice.month}/${invoice.year} (${dto.totalAmount.toLocaleString('vi-VN')} đ).`,
         createdBy: user._id,
-        isCreatedByAdmin: user.role === 'admin',
+        isCreatedByAdmin: true,
         readBy: [user._id]
       });
     }
 
     return res.json({
       success: true,
-      message: 'Thanh toán hóa đơn thành công!',
+      message: 'Xác nhận đã thanh toán thành công!',
       invoice: toInvoiceDto(invoice, { house, room, tenant })
     });
   } catch (error) {
